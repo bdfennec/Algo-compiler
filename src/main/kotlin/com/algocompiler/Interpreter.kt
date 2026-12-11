@@ -762,20 +762,19 @@ private fun assignThroughPointer(pointer: Expression, value: Any) {
             runtimeError("Index $index hors limites pour le tableau '${assignment.arrayName}'")
         }
 
-        // Déduire le type d'élément du tableau depuis le premier élément
-        val elementType = when (array.firstOrNull()) {
-            is Int -> "entier"
-            is Double -> "reel"
-            is String -> "chaine"
-            is Char -> "caractere"
-            is Boolean -> "booleen"
-            else -> null
-        }
+        // Utiliser le type déclaré du tableau
+        val elementType = variableTypes[normalizedName]
 
-        val castedValue = if (elementType != null) {
-            castToType(value, elementType)
-        } else {
-            value
+        val castedValue = when {
+            elementType == "caractere" && value is String -> {
+                if (value.isNotEmpty()) {
+                    value.first()
+                } else {
+                    runtimeError("La chaine affectée à '${assignment.arrayName}[$index]' ne peut pas être vide")
+                }
+            }
+            elementType != null -> castToType(value, elementType)
+            else -> value
         }
 
         array[index] = castedValue
@@ -836,20 +835,19 @@ private fun assignThroughPointer(pointer: Expression, value: Any) {
             runtimeError("Index colonne $index2 hors limites pour la matrice '${assignment.matrixName}'")
         }
 
-        // Déduire le type d'élément de la matrice depuis le premier élément
-        val elementType = when (matrix.firstOrNull()?.firstOrNull()) {
-            is Int -> "entier"
-            is Double -> "reel"
-            is String -> "chaine"
-            is Char -> "caractere"
-            is Boolean -> "booleen"
-            else -> null
-        }
+        // Utiliser le type déclaré de la matrice
+        val elementType = variableTypes[normalizedName]
 
-        val castedValue = if (elementType != null) {
-            castToType(value, elementType)
-        } else {
-            value
+        val castedValue = when {
+            elementType == "caractere" && value is String -> {
+                if (value.isNotEmpty()) {
+                    value.first()
+                } else {
+                    runtimeError("La chaine affectée à '${assignment.matrixName}[$index1][$index2]' ne peut pas être vide")
+                }
+            }
+            elementType != null -> castToType(value, elementType)
+            else -> value
         }
 
         matrix[index1][index2] = castedValue

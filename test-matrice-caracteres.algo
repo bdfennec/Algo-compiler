@@ -1,0 +1,23 @@
+Algorithme TestMatriceCaracteres
+
+variables
+    M : tableau[2][2] de caractere
+    s : chaine
+    i : entier
+
+debut
+    M[0][0] = "Hello"
+    M[0][1] = "X"
+
+    s = "World"
+    M[1][0] = s
+
+    i = 67
+    M[1][1] = i
+
+    ecrireln("M[0][0] = ", M[0][0])
+    ecrireln("M[0][1] = ", M[0][1])
+    ecrireln("M[1][0] = ", M[1][0])
+    ecrireln("M[1][1] = ", M[1][1])
+    ecrireln("M = ", M)
+fin
