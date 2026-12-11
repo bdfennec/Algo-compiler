@@ -18,6 +18,44 @@ private data class ArrayElementReference(
 private object NullPointerValue
 
 class Interpreter {
+        companion object {
+        private const val MAX_EXECUTION_STEPS = 100_000
+        private const val MAX_FUNCTION_CALL_DEPTH = 100
+        private const val MAX_ARRAY_LENGTH = 10_000
+        private const val MAX_MATRIX_ELEMENTS = 100_000
+    }
+
+    private var executionSteps = 0
+    private var functionCallDepth = 0
+
+    private fun validateArraySize(size: Int, name: String) {
+        if (size < 0 || size > MAX_ARRAY_LENGTH) {
+            runtimeError(
+                "Taille invalide pour '$name' (maximum: $MAX_ARRAY_LENGTH éléments)"
+            )
+        }
+    }
+
+    private fun validateMatrixSize(rows: Int, columns: Int, name: String) {
+        if (rows < 0 || columns < 0 ||
+            rows > MAX_ARRAY_LENGTH || columns > MAX_ARRAY_LENGTH ||
+            rows.toLong() * columns.toLong() > MAX_MATRIX_ELEMENTS
+        ) {
+            runtimeError(
+                "Dimensions invalides pour '$name' (maximum: $MAX_MATRIX_ELEMENTS éléments)"
+            )
+        }
+    }
+
+    private fun consumeExecutionStep() {
+        executionSteps++
+
+        if (executionSteps > MAX_EXECUTION_STEPS) {
+            runtimeError(
+                "Limite maximale d'exécution dépassée ($MAX_EXECUTION_STEPS opérations)"
+            )
+        }
+    }
     private val variables = mutableMapOf<String, Any>()
     private val constants = mutableSetOf<String>()
     private val functions = mutableMapOf<String, FunctionDeclaration>()
@@ -50,6 +88,8 @@ class Interpreter {
 
    fun execute(program: Program) {
     // Store functions
+        executionSteps = 0
+        functionCallDepth = 0
         for (func in program.functions) {
             functions[normalize(func.name)] = func
         }
@@ -96,6 +136,7 @@ class Interpreter {
         }
 
         if (varDecl.arraySize != null && varDecl.arraySize2 != null) {
+            validateMatrixSize(varDecl.arraySize, varDecl.arraySize2, varDecl.name)
             // Initialize matrix (2D array)
             if (varDecl.initialValue != null) {
                 // With initial value
@@ -124,6 +165,7 @@ class Interpreter {
                 }
             }
         } else if (varDecl.arraySize != null) {
+            validateArraySize(varDecl.arraySize, varDecl.name)
             // Initialize array (1D)
             if (varDecl.initialValue != null) {
                 // With initial value
@@ -200,6 +242,7 @@ class Interpreter {
 
             val value: Any = when {
                 field.arraySize != null && field.arraySize2 != null -> {
+                    validateMatrixSize(field.arraySize, field.arraySize2, field.name)
                     MutableList(field.arraySize) {
                         MutableList(field.arraySize2) {
                             defaultValueForType(fieldType, activeTypes)
@@ -208,6 +251,7 @@ class Interpreter {
                 }
 
                 field.arraySize != null -> {
+                    validateArraySize(field.arraySize, field.name)
                     MutableList(field.arraySize) {
                         defaultValueForType(fieldType, activeTypes)
                     }
@@ -340,6 +384,8 @@ class Interpreter {
     private fun executeStatement(statement: Statement) {
         // Mettre à jour le numéro de ligne courant
         currentLine = statement.line
+
+        consumeExecutionStep()
 
         when (statement) {
             is Assignment -> executeAssignment(statement)
@@ -840,55 +886,66 @@ private fun assignThroughPointer(pointer: Expression, value: Any) {
         }
     }
 
+
     private fun executeForLoop(forLoop: ForLoop) {
         val loopVariableName = normalize(forLoop.variable)
+
         if (constants.contains(loopVariableName)) {
             runtimeError("Impossible de modifier la constante '${forLoop.variable}'")
         }
+
         if (!variables.containsKey(loopVariableName)) {
             runtimeError("Variable '${forLoop.variable}' non déclarée")
         }
 
-        val start = evaluateExpression(forLoop.start)
-        val end = evaluateExpression(forLoop.end)
+        val startInt = toInt(evaluateExpression(forLoop.start))
+        val endInt = toInt(evaluateExpression(forLoop.end))
 
-        val startInt = toInt(start)
-        val endInt = toInt(end)
-
-        // Calculer le pas : expression optionnelle dans l'AST
         val stepValue = if (forLoop.step != null) {
-            val sv = toInt(evaluateExpression(forLoop.step))
-            if (sv == 0) runtimeError("Le pas de la boucle ne peut pas être 0")
-            sv
+            val step = toInt(evaluateExpression(forLoop.step))
+            if (step == 0) {
+                runtimeError("Le pas de la boucle ne peut pas être 0")
+            }
+            step
         } else {
-            // Par défaut : +1 si on monte, -1 si on descend
             if (startInt <= endInt) 1 else -1
         }
 
         var i = startInt
+
         if (stepValue > 0) {
-            // Boucle ascendante
             while (i <= endInt) {
+                consumeExecutionStep()
+
                 variables[loopVariableName] = i
+
                 for (statement in forLoop.body) {
                     executeStatement(statement)
                 }
+
+                if (i > Int.MAX_VALUE - stepValue) break
                 i += stepValue
             }
         } else {
-            // Boucle descendante
             while (i >= endInt) {
+                consumeExecutionStep()
+
                 variables[loopVariableName] = i
+
                 for (statement in forLoop.body) {
                     executeStatement(statement)
                 }
-                i += stepValue // stepValue est négatif
+
+                if (i < Int.MIN_VALUE - stepValue) break
+                i += stepValue
             }
         }
     }
 
     private fun executeWhileLoop(whileLoop: WhileLoop) {
         while (toBoolean(evaluateExpression(whileLoop.condition))) {
+            consumeExecutionStep()
+
             for (statement in whileLoop.body) {
                 executeStatement(statement)
             }
@@ -897,11 +954,14 @@ private fun assignThroughPointer(pointer: Expression, value: Any) {
 
     private fun executeRepeatUntilLoop(repeatLoop: RepeatUntilLoop) {
         do {
+            consumeExecutionStep()
+
             for (statement in repeatLoop.body) {
                 executeStatement(statement)
             }
         } while (!toBoolean(evaluateExpression(repeatLoop.condition)))
     }
+
 
     private fun executeWhenStatement(whenStatement: WhenStatement) {
         val expressionValue = evaluateExpression(whenStatement.expression)
@@ -1052,6 +1112,14 @@ private fun executeFunctionCall(name: String, arguments: List<Expression>): Any?
 
     var returnValue: Any? = null
 
+    if (functionCallDepth >= MAX_FUNCTION_CALL_DEPTH) {
+        runtimeError(
+            "Profondeur maximale d'appels de fonctions dépassée ($MAX_FUNCTION_CALL_DEPTH)"
+        )
+    }
+
+    functionCallDepth++
+
     try {
         // Initialize function parameters
         for ((i, param) in function.parameters.withIndex()) {
@@ -1136,6 +1204,7 @@ private fun executeFunctionCall(name: String, arguments: List<Expression>): Any?
         }
 
     } finally {
+        functionCallDepth--
         // Always restore previous variables and their types
         for (variableName in scopedNames) {
             if (savedVariables.containsKey(variableName)) {
